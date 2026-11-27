@@ -582,7 +582,7 @@ kbd { font: 10px var(--font); padding: 1px 6px 2px; margin: 2px; background: var
 .gl-more { display: block; margin: 22px auto 0; }
 .gl-more[hidden] { display: none; }
 .gl-view { text-align: center; }
-.gl-view .gl-img { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto; background: var(--paper2); box-shadow: var(--ring2); }
+.gl-view .gl-img { display: block; max-width: 100%; max-height: min(52vh, 460px); margin: 0 auto; background: var(--paper2); box-shadow: var(--ring2); }
 .gl-view .gl-cap { margin: 12px 0 2px; font: 15px/1.5 var(--font-hand); color: var(--ink); word-break: break-word; }
 .gl-view time { font-size: 11px; color: var(--mute); }
 .gl-view .gl-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
@@ -591,6 +591,21 @@ kbd { font: 10px var(--font); padding: 1px 6px 2px; margin: 2px; background: var
 .gl-up .gl-pv { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .gl-up .gl-pv img { width: 56px; height: 56px; object-fit: cover; box-shadow: var(--ring2); }
 .gl-up .gl-msg { margin: 8px 0 0; min-height: 18px; font-size: 12px; color: var(--mute); }
+/* 여러 장 카드 배지 / 점 */
+.gl-item { position: relative; }
+.gl-badge { position: absolute; top: 14px; right: 14px; padding: 1px 6px 2px; font: normal 11px var(--font-h); color: #fff; background: var(--pink); box-shadow: var(--ring2); pointer-events: none; }
+.gl-dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.gl-dots[hidden], .gl-delbar[hidden], .gl-up .gl-moderow[hidden] { display: none; }
+.gl-dot { width: 12px; height: 12px; padding: 0; border: 0; background: #fff; box-shadow: var(--ring2); }
+.gl-dot.is-on { background: var(--pink); }
+/* 삭제 모드 */
+.gl-delbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 6px 12px; padding: 8px 10px; background: #fff0f0; box-shadow: 0 0 0 2px #d33; font-size: 12px; color: #a11; }
+.gl-grid.is-del .gl-item { box-shadow: 0 0 0 2px #d33, 3px 5px 0 0 rgba(211, 51, 51, .25); }
+.gl-grid.is-del .gl-item::after { content: &quot;✕&quot;; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; background: #d33; color: #fff; font: 14px/22px var(--font-h); text-align: center; }
+.gl-confirm { text-align: center; }
+.gl-confirm img { display: block; width: 120px; height: 120px; object-fit: cover; margin: 0 auto 12px; box-shadow: var(--ring2); }
+.gl-confirm p { margin: 0 0 14px; white-space: pre-line; line-height: 1.6; }
+.gl-confirm-btns { display: flex; justify-content: center; gap: 10px; }
 @media (max-width: 640px) { .gl-grid { grid-template-columns: repeat(2, 1fr); } .gl-bar { flex-wrap: wrap; } }
 
 &lt;/style&gt;
@@ -833,6 +848,9 @@ window.SITE_CONFIG = {
   galleryCode: &quot;1128&quot;,
   galleryCollection: &quot;gallery&quot;,
   galleryFullCollection: &quot;galleryFull&quot;,
+  // 사진 삭제 코드: &#x27;+ 사진 추가&#x27; 에서 이 코드를 치면 삭제 모드가 켜져요 (firestore.rules 의 코드와 같아야 해요)
+  galleryDeleteCode: &quot;1221&quot;,
+  galleryDelCollection: &quot;galleryDel&quot;,
 
   firebase: {
     apiKey: &quot;AIzaSyDgZJuHnb2GAEH-OrMOwu9bhqYyM7KugR4&quot;,
@@ -1370,6 +1388,12 @@ window.SITE_CONFIG = {
   };
 
   /* ---------- 모달 ---------- */
+  // 마지막으로 누른 위치(.px-app 기준 Y)
+  let lastPtr = null;
+  document.addEventListener(&quot;pointerdown&quot;, (e) =&gt; {
+    const app = PX.$(&quot;.px-app&quot;); if (!app) return;
+    lastPtr = { y: e.clientY - app.getBoundingClientRect().top, t: Date.now() };
+  }, true);
   ui.modal = function ({ title, body, cls = &quot;&quot;, onClose }) {
     const app = PX.$(&quot;.px-app&quot;);
     const wrap = document.createElement(&quot;div&quot;);
@@ -1385,11 +1409,17 @@ window.SITE_CONFIG = {
     wrap.querySelector(&quot;.xm-close&quot;).onclick = close;
     app.appendChild(wrap);
     // 모달이 화면 안에 보이도록
+    // - 방금 누른(터치한) 위치를 기준으로 그 근처에 띄운다 → 임베드/중첩 iframe 이라 스크롤 위치를 몰라도 항상 눈앞에 열림
+    // - 클릭 없이 열릴 때만 기존 방식(보이는 영역 계산)을 사용
     const win = wrap.querySelector(&quot;.xm-win&quot;);
     const vp = PX.viewport();
     bd.style.maxHeight = Math.max(280, Math.min(640, vp.h - 120)) + &quot;px&quot;;
-    const vy = vp.top + Math.max(20, (vp.h - Math.min(win.offsetHeight, vp.h)) / 2);
-    win.style.marginTop = Math.min(vy, Math.max(20, app.offsetHeight - win.offsetHeight - 20)) + &quot;px&quot;;
+    const winH = win.offsetHeight, maxTop = Math.max(20, app.offsetHeight - winH - 20);
+    const fresh = lastPtr &amp;&amp; Date.now() - lastPtr.t &lt; 2500;
+    let top;
+    if (fresh) top = lastPtr.y - Math.min(winH, 520) / 2;
+    else top = vp.top + Math.max(20, (vp.h - Math.min(winH, vp.h)) / 2);
+    win.style.marginTop = Math.max(20, Math.min(top, maxTop)) + &quot;px&quot;;
     PX.sfx(&quot;select&quot;);
     return { el: wrap, body: bd, close };
   };
@@ -3847,13 +3877,18 @@ window.SITE_CONFIG = {
    - gallery/{id}      : 썸네일(작은 이미지) + 설명  → 목록용, 실시간 구독
    - galleryFull/{id}  : 원본(압축본)              → 클릭했을 때만 1장씩 읽기
    - 사진 추가: &#x27;+ 사진 추가&#x27; → 코드 입력(config.js galleryCode) → 사진 선택
+       · 여러 장 고르면 &#x27;각각 따로&#x27; / &#x27;한 카드로 묶기&#x27; 선택 (한 카드 최대 10장)
+       · 묶음 카드의 2번째 사진부터는 galleryFull/{id}_1, {id}_2 … 로 저장
+   - 사진 삭제: &#x27;+ 사진 추가&#x27; 에서 삭제 코드(config.js galleryDeleteCode)를 치면 삭제 모드 → 지울 카드를 누름
    ========================================================= */
 (function () {
   const PX = window.PX, CFG = window.SITE_CONFIG;
   const PAGE = 24, MAX_FILES = 10;
   const THUMB = { max: 360, q: 0.72, limit: 60000 };
   const FULL = { max: 1400, q: 0.82, limit: 700000 };
-  let fb = null, db = null, root, entries = [], shown = PAGE, unlocked = false;
+  let fb = null, db = null, root, entries = [], shown = PAGE, delMode = false;
+  const cnt = (e) =&gt; Math.max(1, Math.min(MAX_FILES, +e.count || 1));
+  const fullKey = (e, k) =&gt; (k ? `${e.id}_${k}` : e.id);
 
   async function init() {
     const base = `https://www.gstatic.com/firebasejs/${CFG.firebaseVersion}/`;
@@ -3880,36 +3915,83 @@ window.SITE_CONFIG = {
       const b = document.createElement(&quot;button&quot;); b.type = &quot;button&quot;; b.className = &quot;gl-item&quot;;
       const img = document.createElement(&quot;img&quot;); img.src = e.thumb; img.alt = e.caption || &quot;사진&quot;; img.loading = &quot;lazy&quot;; img.decoding = &quot;async&quot;;
       const s = document.createElement(&quot;span&quot;); s.textContent = e.caption || &quot;&quot;;
-      b.append(img, s); b.onclick = () =&gt; openPhoto(i);
+      b.append(img, s);
+      if (cnt(e) &gt; 1) { const g = document.createElement(&quot;i&quot;); g.className = &quot;gl-badge&quot;; g.textContent = `▣ ${cnt(e)}`; g.title = `사진 ${cnt(e)}장`; b.appendChild(g); }
+      b.onclick = () =&gt; (delMode ? askDelete(e) : openPhoto(i));
       grid.appendChild(b);
     });
     PX.$(&quot;.gl-more&quot;, root).hidden = entries.length &lt;= shown;
   }
 
-  /* ---------- 보기 ---------- */
+  /* ---------- 보기 (카드 안 여러 장 → 이전/다음으로 이어서 넘김) ---------- */
   function openPhoto(idx) {
-    let i = idx, token = 0;
+    let c = idx, p = 0, token = 0;
     const body = document.createElement(&quot;div&quot;); body.className = &quot;gl-view&quot;;
-    body.innerHTML = `&lt;img class=&quot;gl-img&quot; alt=&quot;&quot;&gt;&lt;p class=&quot;gl-cap&quot;&gt;&lt;/p&gt;&lt;time&gt;&lt;/time&gt;
+    body.innerHTML = `&lt;img class=&quot;gl-img&quot; alt=&quot;&quot;&gt;&lt;div class=&quot;gl-dots&quot; hidden&gt;&lt;/div&gt;&lt;p class=&quot;gl-cap&quot;&gt;&lt;/p&gt;&lt;time&gt;&lt;/time&gt;
       &lt;div class=&quot;gl-nav&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn sm ghost nv-p&quot;&gt;◀ 이전&lt;/button&gt;&lt;span class=&quot;nv-c&quot;&gt;&lt;/span&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn sm ghost nv-n&quot;&gt;다음 ▶&lt;/button&gt;&lt;/div&gt;`;
-    const img = PX.$(&quot;.gl-img&quot;, body), full = new Map();
+    const img = PX.$(&quot;.gl-img&quot;, body), dots = PX.$(&quot;.gl-dots&quot;, body), full = new Map();
     const show = async () =&gt; {
-      const e = entries[i], my = ++token;
-      img.src = e.thumb; img.alt = e.caption || &quot;사진&quot;; img.style.opacity = &quot;.7&quot;;
+      const e = entries[c]; if (!e) return;
+      p = Math.min(p, cnt(e) - 1);
+      const my = ++token, k = fullKey(e, p), n = cnt(e);
       PX.$(&quot;.gl-cap&quot;, body).textContent = e.caption || &quot;&quot;; PX.$(&quot;time&quot;, body).textContent = fmt(e.createdAt);
-      PX.$(&quot;.nv-c&quot;, body).textContent = `${i + 1} / ${entries.length}`;
-      PX.$(&quot;.nv-p&quot;, body).disabled = i &lt;= 0; PX.$(&quot;.nv-n&quot;, body).disabled = i &gt;= entries.length - 1;
+      PX.$(&quot;.nv-c&quot;, body).textContent = `${c + 1} / ${entries.length}` + (n &gt; 1 ? ` · 사진 ${p + 1}/${n}` : &quot;&quot;);
+      PX.$(&quot;.nv-p&quot;, body).disabled = c &lt;= 0 &amp;&amp; p &lt;= 0; PX.$(&quot;.nv-n&quot;, body).disabled = c &gt;= entries.length - 1 &amp;&amp; p &gt;= n - 1;
+      dots.hidden = n &lt; 2; dots.innerHTML = &quot;&quot;;
+      for (let j = 0; n &gt; 1 &amp;&amp; j &lt; n; j++) {
+        const d = document.createElement(&quot;button&quot;); d.type = &quot;button&quot;; d.className = &quot;gl-dot&quot; + (j === p ? &quot; is-on&quot; : &quot;&quot;); d.setAttribute(&quot;aria-label&quot;, `${j + 1}번째 사진`);
+        d.onclick = () =&gt; { if (j !== p) { p = j; show(); PX.sfx(&quot;move&quot;); } };
+        dots.appendChild(d);
+      }
+      img.alt = e.caption || &quot;사진&quot;;
+      if (full.has(k)) { img.src = full.get(k); img.style.opacity = &quot;&quot;; return; }
+      if (p === 0) img.src = e.thumb;   // 첫 장은 썸네일을 먼저 보여주고, 나머지는 이전 사진을 흐리게 둔 채 로딩
+      img.style.opacity = &quot;.6&quot;;
       try {
-        if (!full.has(e.id)) { const d = await fb.getDoc(fb.doc(db, CFG.galleryFullCollection, e.id)); full.set(e.id, d.exists() ? d.data().image : e.thumb); }
-        if (my === token) { img.src = full.get(e.id); img.style.opacity = &quot;&quot;; }
+        const d = await fb.getDoc(fb.doc(db, CFG.galleryFullCollection, k));
+        full.set(k, d.exists() ? d.data().image : e.thumb);
+        if (my === token) { img.src = full.get(k); img.style.opacity = &quot;&quot;; }
       } catch (err) { console.error(err); if (my === token) img.style.opacity = &quot;&quot;; }
     };
     const m = PX.ui.modal({ title: &quot;PHOTO.JPG&quot;, body, cls: &quot;note-modal&quot; });
-    PX.$(&quot;.nv-p&quot;, body).onclick = () =&gt; { if (i &gt; 0) { i--; show(); PX.sfx(&quot;move&quot;); } };
-    PX.$(&quot;.nv-n&quot;, body).onclick = () =&gt; { if (i &lt; entries.length - 1) { i++; show(); PX.sfx(&quot;move&quot;); } };
-    const key = (e) =&gt; { if (!document.body.contains(body)) return document.removeEventListener(&quot;keydown&quot;, key); if (e.key === &quot;ArrowLeft&quot;) PX.$(&quot;.nv-p&quot;, body).click(); if (e.key === &quot;ArrowRight&quot;) PX.$(&quot;.nv-n&quot;, body).click(); };
+    const prev = () =&gt; { if (p &gt; 0) p--; else if (c &gt; 0) { c--; p = cnt(entries[c]) - 1; } else return; show(); PX.sfx(&quot;move&quot;); };
+    const next = () =&gt; { if (p &lt; cnt(entries[c]) - 1) p++; else if (c &lt; entries.length - 1) { c++; p = 0; } else return; show(); PX.sfx(&quot;move&quot;); };
+    PX.$(&quot;.nv-p&quot;, body).onclick = prev; PX.$(&quot;.nv-n&quot;, body).onclick = next;
+    const key = (e) =&gt; { if (!document.body.contains(body)) return document.removeEventListener(&quot;keydown&quot;, key); if (e.key === &quot;ArrowLeft&quot;) prev(); if (e.key === &quot;ArrowRight&quot;) next(); };
     document.addEventListener(&quot;keydown&quot;, key);
     show();
+  }
+
+  /* ---------- 삭제 ---------- */
+  function setDelMode(on) {
+    delMode = on;
+    PX.$(&quot;.gl-grid&quot;, root).classList.toggle(&quot;is-del&quot;, on);
+    PX.$(&quot;.gl-delbar&quot;, root).hidden = !on;
+  }
+  // 규칙: galleryDel/{id} 에 삭제 코드가 든 문서를 같은 배치로 만들어야 gallery·galleryFull 삭제가 통과돼요
+  async function removeCard(e) {
+    const batch = fb.writeBatch(db);
+    batch.set(fb.doc(db, CFG.galleryDelCollection, e.id), { code: CFG.galleryDeleteCode, createdAt: fb.serverTimestamp() });
+    batch.delete(fb.doc(db, CFG.galleryCollection, e.id));
+    for (let k = 0; k &lt; cnt(e); k++) batch.delete(fb.doc(db, CFG.galleryFullCollection, fullKey(e, k)));
+    await batch.commit();
+  }
+  function askDelete(e) {
+    const body = document.createElement(&quot;div&quot;); body.className = &quot;gl-confirm&quot;;
+    body.innerHTML = `&lt;img alt=&quot;&quot;&gt;&lt;p&gt;&lt;/p&gt;&lt;div class=&quot;gl-confirm-btns&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn sm ghost gl-no&quot;&gt;취소&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn sm gl-yes&quot;&gt;지우기&lt;/button&gt;&lt;/div&gt;`;
+    PX.$(&quot;img&quot;, body).src = e.thumb;
+    PX.$(&quot;p&quot;, body).textContent = cnt(e) &gt; 1 ? `이 카드(사진 ${cnt(e)}장)를 통째로 지울까요?\n되돌릴 수 없어요.` : &quot;이 사진을 지울까요?\n되돌릴 수 없어요.&quot;;
+    const m = PX.ui.modal({ title: &quot;DELETE.JPG&quot;, body });
+    PX.$(&quot;.gl-no&quot;, body).onclick = () =&gt; m.close();
+    PX.$(&quot;.gl-yes&quot;, body).onclick = async () =&gt; {
+      if (!fb) return PX.toast(&quot;서버에 연결 중이에요. 잠시 후 다시 시도해 주세요&quot;);
+      const yes = PX.$(&quot;.gl-yes&quot;, body); yes.disabled = true; yes.textContent = &quot;지우는 중…&quot;;
+      try { await removeCard(e); PX.sfx(&quot;send&quot;); PX.toast(&quot;지웠어요&quot;); m.close(); }
+      catch (err) {
+        console.error(err); PX.sfx(&quot;hit&quot;); yes.disabled = false; yes.textContent = &quot;지우기&quot;;
+        PX.toast(err &amp;&amp; err.code === &quot;permission-denied&quot; ? &quot;삭제 권한이 없어요 (Firestore 규칙을 새로 게시했는지 확인해 주세요)&quot; : `삭제 실패 (${(err &amp;&amp; (err.code || err.message)) || &quot;알 수 없음&quot;})`);
+      }
+    };
   }
 
   /* ---------- 이미지 줄이기 ---------- */
@@ -3944,7 +4026,7 @@ window.SITE_CONFIG = {
     return url;
   }
 
-  /* ---------- 사진 추가 ---------- */
+  /* ---------- 사진 추가 / 삭제 모드 진입 ---------- */
   function openAdd() {
     const body = document.createElement(&quot;div&quot;); body.className = &quot;gl-up&quot;;
     const m = PX.ui.modal({ title: &quot;ADD PHOTO&quot;, body });
@@ -3952,49 +4034,71 @@ window.SITE_CONFIG = {
       body.innerHTML = `&lt;div class=&quot;mk-row&quot;&gt;&lt;div class=&quot;mk-label&quot;&gt;코드&lt;/div&gt;&lt;input class=&quot;px-input gl-code&quot; type=&quot;password&quot; inputmode=&quot;numeric&quot; autocomplete=&quot;off&quot; maxlength=&quot;12&quot; placeholder=&quot;코드를 입력해 주세요&quot;&gt;&lt;/div&gt;
         &lt;div style=&quot;text-align:center&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn gl-ok&quot;&gt;확인&lt;/button&gt;&lt;/div&gt;`;
       const inp = PX.$(&quot;.gl-code&quot;, body);
-      const go = () =&gt; { if (inp.value.trim() === CFG.galleryCode) { unlocked = true; PX.sfx(&quot;send&quot;); form(); } else { PX.sfx(&quot;hit&quot;); PX.toast(&quot;코드가 달라요&quot;); inp.value = &quot;&quot;; inp.focus(); } };
+      const go = () =&gt; {
+        const v = inp.value.trim();
+        if (v === CFG.galleryCode) { PX.sfx(&quot;send&quot;); form(); }
+        else if (v === CFG.galleryDeleteCode) { PX.sfx(&quot;send&quot;); m.close(); setDelMode(true); PX.toast(&quot;삭제 모드예요. 지울 사진을 눌러 주세요&quot;); }
+        else { PX.sfx(&quot;hit&quot;); PX.toast(&quot;코드가 달라요&quot;); inp.value = &quot;&quot;; inp.focus(); }
+      };
       PX.$(&quot;.gl-ok&quot;, body).onclick = go; inp.onkeydown = (e) =&gt; { if (e.key === &quot;Enter&quot;) { e.preventDefault(); go(); } };
       setTimeout(() =&gt; inp.focus(), 50);
     };
     const form = () =&gt; {
       body.innerHTML = `&lt;div class=&quot;mk-row&quot;&gt;&lt;div class=&quot;mk-label&quot;&gt;사진&lt;/div&gt;&lt;div&gt;&lt;button type=&quot;button&quot; class=&quot;chip gl-pick&quot;&gt;사진 고르기 (최대 ${MAX_FILES}장)&lt;/button&gt;&lt;input class=&quot;gl-file&quot; type=&quot;file&quot; accept=&quot;image/*&quot; multiple hidden&gt;&lt;div class=&quot;gl-pv&quot;&gt;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;
+        &lt;div class=&quot;mk-row gl-moderow&quot; hidden&gt;&lt;div class=&quot;mk-label&quot;&gt;올리기&lt;/div&gt;&lt;div&gt;&lt;button type=&quot;button&quot; class=&quot;chip gl-m is-on&quot; data-m=&quot;each&quot;&gt;각각 따로&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;chip gl-m&quot; data-m=&quot;one&quot;&gt;한 카드로 묶기&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;
         &lt;div class=&quot;mk-row&quot;&gt;&lt;div class=&quot;mk-label&quot;&gt;설명&lt;/div&gt;&lt;input class=&quot;px-input gl-cap-in&quot; maxlength=&quot;40&quot; placeholder=&quot;한 줄 설명 (선택, 40자)&quot;&gt;&lt;/div&gt;
         &lt;p class=&quot;gl-msg&quot;&gt;&lt;/p&gt;
         &lt;div style=&quot;text-align:center&quot;&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn gl-go&quot; disabled&gt;갤러리에 올리기&lt;/button&gt;&lt;/div&gt;`;
-      const file = PX.$(&quot;.gl-file&quot;, body), pv = PX.$(&quot;.gl-pv&quot;, body), go = PX.$(&quot;.gl-go&quot;, body), msg = PX.$(&quot;.gl-msg&quot;, body);
-      let files = [];
+      const file = PX.$(&quot;.gl-file&quot;, body), pv = PX.$(&quot;.gl-pv&quot;, body), go = PX.$(&quot;.gl-go&quot;, body), msg = PX.$(&quot;.gl-msg&quot;, body), moderow = PX.$(&quot;.gl-moderow&quot;, body);
+      let files = [], mode = &quot;each&quot;;
+      const say = () =&gt; {
+        if (!files.length) { msg.textContent = &quot;&quot;; return; }
+        msg.textContent = files.length &gt; 1 &amp;&amp; mode === &quot;one&quot; ? `${files.length}장을 한 카드에 담아요` : files.length &gt; 1 ? `${files.length}장 선택됨 (카드 ${files.length}개로 올라가요)` : &quot;1장 선택됨&quot;;
+      };
+      PX.$$(&quot;.gl-m&quot;, body).forEach((b) =&gt; (b.onclick = () =&gt; { mode = b.dataset.m; PX.$$(&quot;.gl-m&quot;, body).forEach((x) =&gt; x.classList.toggle(&quot;is-on&quot;, x === b)); PX.sfx(&quot;move&quot;); say(); }));
       PX.$(&quot;.gl-pick&quot;, body).onclick = () =&gt; file.click();
       file.onchange = () =&gt; {
         files = Array.from(file.files).filter((f) =&gt; /^image\//.test(f.type)).slice(0, MAX_FILES);
         pv.innerHTML = &quot;&quot;; files.forEach((f) =&gt; { const im = document.createElement(&quot;img&quot;); im.src = URL.createObjectURL(f); im.onload = () =&gt; URL.revokeObjectURL(im.src); pv.appendChild(im); });
-        go.disabled = !files.length; msg.textContent = files.length ? `${files.length}장 선택됨` : &quot;&quot;;
+        go.disabled = !files.length; moderow.hidden = files.length &lt; 2; say();
       };
       go.onclick = async () =&gt; {
         if (!fb) return PX.toast(&quot;서버에 연결 중이에요. 잠시 후 다시 시도해 주세요&quot;);
         go.disabled = true; const cap = PX.$(&quot;.gl-cap-in&quot;, body).value.trim().slice(0, 40);
+        const groups = mode === &quot;one&quot; &amp;&amp; files.length &gt; 1 ? [files] : files.map((f) =&gt; [f]);
         let ok = 0;
-        for (let n = 0; n &lt; files.length; n++) {
-          msg.textContent = `올리는 중… ${n + 1}/${files.length}`;
+        for (let gi = 0; gi &lt; groups.length; gi++) {
+          const grp = groups[gi];
           try {
-            const im = await loadImg(files[n]);
-            const thumb = squareThumb(im), image = shrink(im, FULL);
-            const ref = fb.doc(fb.collection(db, CFG.galleryCollection)), refFull = fb.doc(db, CFG.galleryFullCollection, ref.id);
+            const ref = fb.doc(fb.collection(db, CFG.galleryCollection));
             const meta = { code: CFG.galleryCode, createdAt: fb.serverTimestamp() };
-            const main = Object.assign({ thumb }, meta); if (cap) main.caption = cap;
+            let thumb = &quot;&quot;, firstImage = &quot;&quot;;
+            for (let k = 0; k &lt; grp.length; k++) {
+              msg.textContent = `올리는 중… ${groups.length &gt; 1 ? `카드 ${gi + 1}/${groups.length} · ` : &quot;&quot;}사진 ${k + 1}/${grp.length}`;
+              const im = await loadImg(grp[k]), image = shrink(im, FULL);
+              if (k === 0) { thumb = squareThumb(im); firstImage = image; }
+              else await fb.setDoc(fb.doc(db, CFG.galleryFullCollection, `${ref.id}_${k}`), Object.assign({ image }, meta));
+            }
+            // 카드(gallery 문서)는 마지막에 만들어서, 사진이 다 올라간 뒤에 화면에 나타나게 한다
+            const main = Object.assign({ thumb }, meta); if (cap) main.caption = cap; if (grp.length &gt; 1) main.count = grp.length;
             const batch = fb.writeBatch(db);
-            batch.set(ref, main); batch.set(refFull, Object.assign({ image }, meta));
+            batch.set(ref, main); batch.set(fb.doc(db, CFG.galleryFullCollection, ref.id), Object.assign({ image: firstImage }, meta));
             await batch.commit(); ok++;
-          } catch (err) { console.error(err); msg.textContent = `${n + 1}번째 사진 실패 (${err.code || err.message})`; PX.sfx(&quot;hit&quot;); }
+          } catch (err) { console.error(err); msg.textContent = `${gi + 1}번째 업로드 실패 (${err.code || err.message})`; PX.sfx(&quot;hit&quot;); }
         }
-        if (ok) { PX.sfx(&quot;send&quot;); PX.toast(`사진 ${ok}장을 올렸어요!`); m.close(); } else go.disabled = false;
+        if (ok) { PX.sfx(&quot;send&quot;); PX.toast(groups.length &gt; 1 || files.length &lt; 2 ? `사진 ${ok}장을 올렸어요!` : `사진 ${files.length}장을 한 카드로 올렸어요!`); m.close(); } else go.disabled = false;
       };
     };
-    unlocked ? form() : gate();
+    gate();
   }
 
   function mount(el) {
     root = el;
     PX.$(&quot;.gl-add&quot;, el).onclick = openAdd;
+    const bar = document.createElement(&quot;div&quot;); bar.className = &quot;gl-delbar&quot;; bar.hidden = true;
+    bar.innerHTML = `&lt;span&gt;🗑 삭제 모드 — 지울 사진을 눌러 주세요&lt;/span&gt;&lt;button type=&quot;button&quot; class=&quot;px-btn sm ghost&quot;&gt;끝내기&lt;/button&gt;`;
+    PX.$(&quot;button&quot;, bar).onclick = () =&gt; setDelMode(false);
+    PX.$(&quot;.gl-grid&quot;, el).before(bar);
     PX.$(&quot;.gl-more&quot;, el).onclick = () =&gt; { shown += PAGE; render(); };
     status(&quot;사진을 불러오는 중…&quot;);
     init().then(listen).catch((err) =&gt; { console.error(err); status(&quot;갤러리 서버에 연결하지 못했어요.&quot;); });

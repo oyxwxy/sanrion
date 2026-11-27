@@ -242,6 +242,12 @@
   };
 
   /* ---------- 모달 ---------- */
+  // 마지막으로 누른 위치(.px-app 기준 Y)
+  let lastPtr = null;
+  document.addEventListener("pointerdown", (e) => {
+    const app = PX.$(".px-app"); if (!app) return;
+    lastPtr = { y: e.clientY - app.getBoundingClientRect().top, t: Date.now() };
+  }, true);
   ui.modal = function ({ title, body, cls = "", onClose }) {
     const app = PX.$(".px-app");
     const wrap = document.createElement("div");
@@ -257,11 +263,17 @@
     wrap.querySelector(".xm-close").onclick = close;
     app.appendChild(wrap);
     // 모달이 화면 안에 보이도록
+    // - 방금 누른(터치한) 위치를 기준으로 그 근처에 띄운다 → 임베드/중첩 iframe 이라 스크롤 위치를 몰라도 항상 눈앞에 열림
+    // - 클릭 없이 열릴 때만 기존 방식(보이는 영역 계산)을 사용
     const win = wrap.querySelector(".xm-win");
     const vp = PX.viewport();
     bd.style.maxHeight = Math.max(280, Math.min(640, vp.h - 120)) + "px";
-    const vy = vp.top + Math.max(20, (vp.h - Math.min(win.offsetHeight, vp.h)) / 2);
-    win.style.marginTop = Math.min(vy, Math.max(20, app.offsetHeight - win.offsetHeight - 20)) + "px";
+    const winH = win.offsetHeight, maxTop = Math.max(20, app.offsetHeight - winH - 20);
+    const fresh = lastPtr && Date.now() - lastPtr.t < 2500;
+    let top;
+    if (fresh) top = lastPtr.y - Math.min(winH, 520) / 2;
+    else top = vp.top + Math.max(20, (vp.h - Math.min(winH, vp.h)) / 2);
+    win.style.marginTop = Math.max(20, Math.min(top, maxTop)) + "px";
     PX.sfx("select");
     return { el: wrap, body: bd, close };
   };

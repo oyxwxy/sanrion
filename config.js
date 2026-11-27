@@ -62,6 +62,9 @@ window.SITE_CONFIG = {
   galleryCode: "1128",
   galleryCollection: "gallery",
   galleryFullCollection: "galleryFull",
+  // 사진 삭제 코드: '+ 사진 추가' 에서 이 코드를 치면 삭제 모드가 켜져요 (firestore.rules 의 코드와 같아야 해요)
+  galleryDeleteCode: "1221",
+  galleryDelCollection: "galleryDel",
 
   firebase: {
     apiKey: "AIzaSyDgZJuHnb2GAEH-OrMOwu9bhqYyM7KugR4",
