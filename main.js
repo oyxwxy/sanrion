@@ -85,6 +85,7 @@
     PX.games.mount(PX.$(".handheld"));
     PX.polaroid.mount(PX.$(".pola"));
     PX.bottle.mount(PX.$('.stage[data-stage="5"]'));
+    PX.gallery.mount(PX.$(".gallery"));
 
     const help = PX.$(".game-help");
     const setHelp = (id) => { const h = GAME_HELP[id]; if (h) { PX.$("b", help).textContent = h.t; PX.$("p", help).textContent = h.d; } };

@@ -58,6 +58,11 @@ window.SITE_CONFIG = {
 
   guestbookCollection: "guestbook",
 
+  // 갤러리: 사진 추가 코드 / 컬렉션 이름 (firestore.rules 의 코드와 같아야 해요)
+  galleryCode: "1128",
+  galleryCollection: "gallery",
+  galleryFullCollection: "galleryFull",
+
   firebase: {
     apiKey: "AIzaSyDgZJuHnb2GAEH-OrMOwu9bhqYyM7KugR4",
     authDomain: "sanrion-a5d7c.firebaseapp.com",

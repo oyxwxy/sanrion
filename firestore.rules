@@ -27,5 +27,40 @@ service cloud.firestore {
 
       allow update, delete: if false;
     }
+
+    // 갤러리 목록(썸네일): 누구나 읽기 / 코드가 맞는 업로드만 생성 / 수정·삭제는 콘솔에서만
+    match /gallery/{photoId} {
+      allow read: if true;
+
+      allow create: if
+        request.resource.data.keys().hasAll(['thumb', 'createdAt', 'code']) &&
+        request.resource.data.keys().hasOnly(['thumb', 'caption', 'createdAt', 'code']) &&
+        request.resource.data.code == '1128' &&
+        request.resource.data.thumb is string &&
+        request.resource.data.thumb.size() <= 60000 &&
+        request.resource.data.thumb.matches('^data:image/jpeg;base64,.*') &&
+        request.resource.data.createdAt == request.time &&
+        (!('caption' in request.resource.data) ||
+          (request.resource.data.caption is string && request.resource.data.caption.size() <= 40));
+
+      allow update, delete: if false;
+    }
+
+    // 갤러리 원본(압축본): 한 장씩만 읽기(목록 조회 금지) / 코드가 맞는 업로드만 생성
+    match /galleryFull/{photoId} {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if
+        request.resource.data.keys().hasAll(['image', 'createdAt', 'code']) &&
+        request.resource.data.keys().hasOnly(['image', 'createdAt', 'code']) &&
+        request.resource.data.code == '1128' &&
+        request.resource.data.image is string &&
+        request.resource.data.image.size() <= 700000 &&
+        request.resource.data.image.matches('^data:image/jpeg;base64,.*') &&
+        request.resource.data.createdAt == request.time;
+
+      allow update, delete: if false;
+    }
   }
 }

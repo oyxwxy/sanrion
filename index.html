@@ -67,7 +67,7 @@
 .px-app canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
 :where(.px-app) button { font-family: inherit; color: inherit; cursor: pointer; }
 .px-app h2 { margin: 0; font: 400 22px/1.1 var(--font-h); letter-spacing: .02em; }
-.px-app > header, .px-app > nav, .px-app > main, .px-app > footer, .px-app > .marquee { position: relative; z-index: 1; }
+.px-app > header, .px-app > nav, .px-app > main, .px-app > section, .px-app > footer, .px-app > .marquee { position: relative; z-index: 1; }
 .px-app::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 16px; z-index: 1;
   background-image: var(--lace); background-size: 32px 16px; background-repeat: repeat-x;
@@ -568,6 +568,31 @@ kbd { font: 10px var(--font); padding: 1px 6px 2px; margin: 2px; background: var
   .iu-vs { flex-direction: row; gap: 10px; }
 }
 
+/* ---------- 갤러리 ---------- */
+.gallery { margin-top: 52px; }
+.gl-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -8px 6px 14px; }
+.gl-status { margin: 0; }
+.gl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; padding: 6px; }
+.gl-item { border: 0; padding: 8px 8px 6px; background: #fff; text-align: left; box-shadow: var(--ring2), 3px 5px 0 0 rgba(184, 58, 107, .18);
+  transform: rotate(var(--r, 0deg)); transition: transform .12s steps(3); }
+.gl-item:nth-child(3n+1) { --r: -1.4deg; } .gl-item:nth-child(3n+2) { --r: 1deg; } .gl-item:nth-child(3n) { --r: -.4deg; }
+.gl-item:hover, .gl-item:focus-visible { transform: rotate(0) translateY(-3px); outline: none; z-index: 2; }
+.gl-item img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--paper2); box-shadow: 0 0 0 2px var(--line); }
+.gl-item span { display: block; min-height: 20px; margin-top: 6px; font: 12px/1.4 var(--font-hand); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-more { display: block; margin: 22px auto 0; }
+.gl-more[hidden] { display: none; }
+.gl-view { text-align: center; }
+.gl-view .gl-img { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto; background: var(--paper2); box-shadow: var(--ring2); }
+.gl-view .gl-cap { margin: 12px 0 2px; font: 15px/1.5 var(--font-hand); color: var(--ink); word-break: break-word; }
+.gl-view time { font-size: 11px; color: var(--mute); }
+.gl-view .gl-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.gl-view .gl-nav span { font-size: 12px; color: var(--mute); }
+.gl-up .mk-row { margin: 8px 0; }
+.gl-up .gl-pv { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.gl-up .gl-pv img { width: 56px; height: 56px; object-fit: cover; box-shadow: var(--ring2); }
+.gl-up .gl-msg { margin: 8px 0 0; min-height: 18px; font-size: 12px; color: var(--mute); }
+@media (max-width: 640px) { .gl-grid { grid-template-columns: repeat(2, 1fr); } .gl-bar { flex-wrap: wrap; } }
+
 </style>
 </head>
 <body>
@@ -729,6 +754,14 @@ kbd { font: 10px var(--font); padding: 1px 6px 2px; margin: 2px; background: var
     </section>
   </main>
 
+  <!-- GALLERY (메인 화면 아래, 모든 스테이지에서 보임) -->
+  <section class="gallery" aria-label="갤러리">
+    <div class="stage-title"><em>GALLERY</em><h2>OUR PHOTOS</h2><span class="st-big" aria-hidden="true">PIC</span></div>
+    <div class="gl-bar"><p class="gl-status mk-note"></p><button type="button" class="px-btn ghost sm gl-add">+ 사진 추가</button></div>
+    <div class="gl-grid"></div>
+    <button type="button" class="px-btn ghost gl-more" hidden>더 보기</button>
+  </section>
+
   <footer class="foot">
     <span>THANK YOU FOR PLAYING</span>
     <span>SANTA <i class="hrt"></i> ORION · 1ST ANNIVERSARY</span>
@@ -795,6 +828,11 @@ window.SITE_CONFIG = {
   ],
 
   guestbookCollection: "guestbook",
+
+  // 갤러리: 사진 추가 코드 / 컬렉션 이름 (firestore.rules 의 코드와 같아야 해요)
+  galleryCode: "1128",
+  galleryCollection: "gallery",
+  galleryFullCollection: "galleryFull",
 
   firebase: {
     apiKey: "AIzaSyDgZJuHnb2GAEH-OrMOwu9bhqYyM7KugR4",
@@ -3805,6 +3843,168 @@ window.SITE_CONFIG = {
 </script>
 <script>
 /* =========================================================
+   GALLERY — 메인 화면 아래 사진 갤러리 (Firebase Firestore)
+   - gallery/{id}      : 썸네일(작은 이미지) + 설명  → 목록용, 실시간 구독
+   - galleryFull/{id}  : 원본(압축본)              → 클릭했을 때만 1장씩 읽기
+   - 사진 추가: '+ 사진 추가' → 코드 입력(config.js galleryCode) → 사진 선택
+   ========================================================= */
+(function () {
+  const PX = window.PX, CFG = window.SITE_CONFIG;
+  const PAGE = 24, MAX_FILES = 10;
+  const THUMB = { max: 360, q: 0.72, limit: 60000 };
+  const FULL = { max: 1400, q: 0.82, limit: 700000 };
+  let fb = null, db = null, root, entries = [], shown = PAGE, unlocked = false;
+
+  async function init() {
+    const base = `https://www.gstatic.com/firebasejs/${CFG.firebaseVersion}/`;
+    const [app, fs] = await Promise.all([import(base + "firebase-app.js"), import(base + "firebase-firestore.js")]);
+    const a = app.getApps().length ? app.getApp() : app.initializeApp(CFG.firebase);
+    fb = fs; db = fs.getFirestore(a);
+  }
+  const status = (s) => { const el = PX.$(".gl-status", root); if (el) el.textContent = s; };
+  const fmt = (ts) => { try { const d = ts && ts.toDate ? ts.toDate() : null; return d ? `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}` : ""; } catch (e) { return ""; } };
+
+  function listen() {
+    const q = fb.query(fb.collection(db, CFG.galleryCollection), fb.orderBy("createdAt", "desc"), fb.limit(200));
+    fb.onSnapshot(q, (snap) => {
+      entries = [];
+      snap.forEach((d) => entries.push(Object.assign({ id: d.id }, d.data())));
+      status(entries.length ? `${entries.length}장` : "아직 사진이 없어요.");
+      render();
+    }, (err) => { console.error(err); status("갤러리를 불러오지 못했어요. (Firestore 규칙을 확인해 주세요)"); });
+  }
+
+  function render() {
+    const grid = PX.$(".gl-grid", root); grid.innerHTML = "";
+    entries.slice(0, shown).forEach((e, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "gl-item";
+      const img = document.createElement("img"); img.src = e.thumb; img.alt = e.caption || "사진"; img.loading = "lazy"; img.decoding = "async";
+      const s = document.createElement("span"); s.textContent = e.caption || "";
+      b.append(img, s); b.onclick = () => openPhoto(i);
+      grid.appendChild(b);
+    });
+    PX.$(".gl-more", root).hidden = entries.length <= shown;
+  }
+
+  /* ---------- 보기 ---------- */
+  function openPhoto(idx) {
+    let i = idx, token = 0;
+    const body = document.createElement("div"); body.className = "gl-view";
+    body.innerHTML = `<img class="gl-img" alt=""><p class="gl-cap"></p><time></time>
+      <div class="gl-nav"><button type="button" class="px-btn sm ghost nv-p">◀ 이전</button><span class="nv-c"></span><button type="button" class="px-btn sm ghost nv-n">다음 ▶</button></div>`;
+    const img = PX.$(".gl-img", body), full = new Map();
+    const show = async () => {
+      const e = entries[i], my = ++token;
+      img.src = e.thumb; img.alt = e.caption || "사진"; img.style.opacity = ".7";
+      PX.$(".gl-cap", body).textContent = e.caption || ""; PX.$("time", body).textContent = fmt(e.createdAt);
+      PX.$(".nv-c", body).textContent = `${i + 1} / ${entries.length}`;
+      PX.$(".nv-p", body).disabled = i <= 0; PX.$(".nv-n", body).disabled = i >= entries.length - 1;
+      try {
+        if (!full.has(e.id)) { const d = await fb.getDoc(fb.doc(db, CFG.galleryFullCollection, e.id)); full.set(e.id, d.exists() ? d.data().image : e.thumb); }
+        if (my === token) { img.src = full.get(e.id); img.style.opacity = ""; }
+      } catch (err) { console.error(err); if (my === token) img.style.opacity = ""; }
+    };
+    const m = PX.ui.modal({ title: "PHOTO.JPG", body, cls: "note-modal" });
+    PX.$(".nv-p", body).onclick = () => { if (i > 0) { i--; show(); PX.sfx("move"); } };
+    PX.$(".nv-n", body).onclick = () => { if (i < entries.length - 1) { i++; show(); PX.sfx("move"); } };
+    const key = (e) => { if (!document.body.contains(body)) return document.removeEventListener("keydown", key); if (e.key === "ArrowLeft") PX.$(".nv-p", body).click(); if (e.key === "ArrowRight") PX.$(".nv-n", body).click(); };
+    document.addEventListener("keydown", key);
+    show();
+  }
+
+  /* ---------- 이미지 줄이기 ---------- */
+  function loadImg(file) {
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); res(im); };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("이미지를 읽지 못했어요")); };
+      im.src = u;
+    });
+  }
+  function shrink(im, { max, q, limit }) {
+    let s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), url = "";
+    for (let k = 0; k < 10; k++) {
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(im.naturalWidth * s)); c.height = Math.max(1, Math.round(im.naturalHeight * s));
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      url = c.toDataURL("image/jpeg", q);
+      if (url.length <= limit) return url;
+      if (q > 0.5) q -= 0.1; else s *= 0.85;
+    }
+    throw new Error("사진이 너무 커서 줄이지 못했어요");
+  }
+  // 썸네일은 정사각형으로 가운데를 잘라서 만든다
+  function squareThumb(im) {
+    const side = Math.min(im.naturalWidth, im.naturalHeight), sx = (im.naturalWidth - side) / 2, sy = (im.naturalHeight - side) / 2;
+    const c = document.createElement("canvas"); c.width = c.height = THUMB.max;
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, sx, sy, side, side, 0, 0, c.width, c.height);
+    let q = THUMB.q, url = c.toDataURL("image/jpeg", q);
+    while (url.length > THUMB.limit && q > 0.3) { q -= 0.1; url = c.toDataURL("image/jpeg", q); }
+    if (url.length > THUMB.limit) throw new Error("썸네일을 만들지 못했어요");
+    return url;
+  }
+
+  /* ---------- 사진 추가 ---------- */
+  function openAdd() {
+    const body = document.createElement("div"); body.className = "gl-up";
+    const m = PX.ui.modal({ title: "ADD PHOTO", body });
+    const gate = () => {
+      body.innerHTML = `<div class="mk-row"><div class="mk-label">코드</div><input class="px-input gl-code" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="코드를 입력해 주세요"></div>
+        <div style="text-align:center"><button type="button" class="px-btn gl-ok">확인</button></div>`;
+      const inp = PX.$(".gl-code", body);
+      const go = () => { if (inp.value.trim() === CFG.galleryCode) { unlocked = true; PX.sfx("send"); form(); } else { PX.sfx("hit"); PX.toast("코드가 달라요"); inp.value = ""; inp.focus(); } };
+      PX.$(".gl-ok", body).onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+      setTimeout(() => inp.focus(), 50);
+    };
+    const form = () => {
+      body.innerHTML = `<div class="mk-row"><div class="mk-label">사진</div><div><button type="button" class="chip gl-pick">사진 고르기 (최대 ${MAX_FILES}장)</button><input class="gl-file" type="file" accept="image/*" multiple hidden><div class="gl-pv"></div></div></div>
+        <div class="mk-row"><div class="mk-label">설명</div><input class="px-input gl-cap-in" maxlength="40" placeholder="한 줄 설명 (선택, 40자)"></div>
+        <p class="gl-msg"></p>
+        <div style="text-align:center"><button type="button" class="px-btn gl-go" disabled>갤러리에 올리기</button></div>`;
+      const file = PX.$(".gl-file", body), pv = PX.$(".gl-pv", body), go = PX.$(".gl-go", body), msg = PX.$(".gl-msg", body);
+      let files = [];
+      PX.$(".gl-pick", body).onclick = () => file.click();
+      file.onchange = () => {
+        files = Array.from(file.files).filter((f) => /^image\//.test(f.type)).slice(0, MAX_FILES);
+        pv.innerHTML = ""; files.forEach((f) => { const im = document.createElement("img"); im.src = URL.createObjectURL(f); im.onload = () => URL.revokeObjectURL(im.src); pv.appendChild(im); });
+        go.disabled = !files.length; msg.textContent = files.length ? `${files.length}장 선택됨` : "";
+      };
+      go.onclick = async () => {
+        if (!fb) return PX.toast("서버에 연결 중이에요. 잠시 후 다시 시도해 주세요");
+        go.disabled = true; const cap = PX.$(".gl-cap-in", body).value.trim().slice(0, 40);
+        let ok = 0;
+        for (let n = 0; n < files.length; n++) {
+          msg.textContent = `올리는 중… ${n + 1}/${files.length}`;
+          try {
+            const im = await loadImg(files[n]);
+            const thumb = squareThumb(im), image = shrink(im, FULL);
+            const ref = fb.doc(fb.collection(db, CFG.galleryCollection)), refFull = fb.doc(db, CFG.galleryFullCollection, ref.id);
+            const meta = { code: CFG.galleryCode, createdAt: fb.serverTimestamp() };
+            const main = Object.assign({ thumb }, meta); if (cap) main.caption = cap;
+            const batch = fb.writeBatch(db);
+            batch.set(ref, main); batch.set(refFull, Object.assign({ image }, meta));
+            await batch.commit(); ok++;
+          } catch (err) { console.error(err); msg.textContent = `${n + 1}번째 사진 실패 (${err.code || err.message})`; PX.sfx("hit"); }
+        }
+        if (ok) { PX.sfx("send"); PX.toast(`사진 ${ok}장을 올렸어요!`); m.close(); } else go.disabled = false;
+      };
+    };
+    unlocked ? form() : gate();
+  }
+
+  function mount(el) {
+    root = el;
+    PX.$(".gl-add", el).onclick = openAdd;
+    PX.$(".gl-more", el).onclick = () => { shown += PAGE; render(); };
+    status("사진을 불러오는 중…");
+    init().then(listen).catch((err) => { console.error(err); status("갤러리 서버에 연결하지 못했어요."); });
+  }
+  PX.gallery = { mount };
+})();
+
+</script>
+<script>
+/* =========================================================
    MAIN — 스테이지 전환 / 장식 / 초기화
    ========================================================= */
 (function () {
@@ -3891,6 +4091,7 @@ window.SITE_CONFIG = {
     PX.games.mount(PX.$(".handheld"));
     PX.polaroid.mount(PX.$(".pola"));
     PX.bottle.mount(PX.$('.stage[data-stage="5"]'));
+    PX.gallery.mount(PX.$(".gallery"));
 
     const help = PX.$(".game-help");
     const setHelp = (id) => { const h = GAME_HELP[id]; if (h) { PX.$("b", help).textContent = h.t; PX.$("p", help).textContent = h.d; } };
