@@ -291,8 +291,13 @@
   position: relative; display: grid; grid-template-columns: 116px 1fr 116px; gap: 10px; align-items: center;
   padding: 18px 16px 20px; margin: 9px 9px 28px; background: #fff; border-radius: 26px;
   box-shadow: inset 0 -7px 0 0 #f3d3df, inset 0 4px 0 0 #fff, 0 0 0 3px var(--ink), 0 0 0 10px #fff, 0 0 0 13px var(--pink), 10px 20px 0 10px rgba(184, 58, 107, .16);
-  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;   /* 세로 스크롤만 허용 → 핀치/더블탭 확대 차단 */
 }
+.handheld *, .handheld *::before, .handheld *::after { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+/* 버튼 위에서는 스크롤/확대 모두 끔 (두 손가락 조작 중 화면이 움직이거나 확대되지 않게) */
+.handheld [data-btn], .handheld .dpad, .handheld .ab, .handheld .ss { touch-action: none; }
+.handheld canvas { -webkit-touch-callout: none; touch-action: pan-y; }
 .hh-left, .hh-right { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .hh-center { min-width: 0; }
 .hh-top { display: flex; align-items: center; gap: 6px; padding: 5px 12px; margin-bottom: 8px; background: var(--pink); color: #fff; font: 10px var(--font-h); letter-spacing: .12em; border-radius: 8px 8px 0 0; box-shadow: inset 0 -3px 0 0 var(--pink-d); }
@@ -561,7 +566,7 @@ kbd { font: 10px var(--font); padding: 1px 6px 2px; margin: 2px; background: var
 .mk-cardprev span { font: 11px var(--font-h); color: var(--mute); letter-spacing: .06em; margin-top: 6px; }
 .save-view { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .save-tip { margin: 0; font: 15px var(--font-read); color: var(--pink-d); text-align: center; word-break: keep-all; }
-.save-img { max-width: 100%; max-height: 60vh; height: auto; box-shadow: 0 0 0 2px var(--ink); -webkit-touch-callout: default; user-select: auto; }
+.save-img { max-width: 100%; max-height: calc(var(--vis-h, 100vh) * .55); height: auto; box-shadow: 0 0 0 2px var(--ink); -webkit-touch-callout: default; user-select: auto; }
 @media (max-width: 640px) {
   .px-app.intro-on .intro { margin: 0 -12px; padding: 50px 12px 30px; min-height: 560px; }
   .iu-cards { grid-template-columns: 1fr; }
@@ -582,7 +587,7 @@ kbd { font: 10px var(--font); padding: 1px 6px 2px; margin: 2px; background: var
 .gl-more { display: block; margin: 22px auto 0; }
 .gl-more[hidden] { display: none; }
 .gl-view { text-align: center; }
-.gl-view .gl-img { display: block; max-width: 100%; max-height: min(52vh, 460px); margin: 0 auto; background: var(--paper2); box-shadow: var(--ring2); }
+.gl-view .gl-img { display: block; max-width: 100%; max-height: min(calc(var(--vis-h, 100vh) * .5), 460px); margin: 0 auto; background: var(--paper2); box-shadow: var(--ring2); }
 .gl-view .gl-cap { margin: 12px 0 2px; font: 15px/1.5 var(--font-hand); color: var(--ink); word-break: break-word; }
 .gl-view time { font-size: 11px; color: var(--mute); }
 .gl-view .gl-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
@@ -1049,14 +1054,33 @@ window.SITE_CONFIG = {
   PX.bindPad = function (root) {
     root.querySelectorAll("[data-btn]").forEach((el) => {
       const k = el.dataset.btn;
-      const on = (e) => { e.preventDefault(); el.classList.add("is-down"); input.press(k); PX.unlockAudio(); };
+      const on = (e) => {
+        e.preventDefault(); el.classList.add("is-down"); input.press(k); PX.unlockAudio();
+        try { el.setPointerCapture(e.pointerId); } catch (err) {}   // 손가락이 버튼 밖으로 밀려도 같은 버튼으로 계속 인식
+      };
       const off = () => { el.classList.remove("is-down"); input.release(k); };
       el.addEventListener("pointerdown", on);
       el.addEventListener("pointerup", off);
       el.addEventListener("pointerleave", off);
       el.addEventListener("pointercancel", off);
+      el.addEventListener("lostpointercapture", off);
       el.addEventListener("contextmenu", (e) => e.preventDefault());
     });
+    /* 모바일: 두 손가락(방향키 + A)을 동시에 눌러도 확대/선택/길게 누르기 메뉴가 뜨지 않게 막는다 */
+    const stop = (e) => e.preventDefault();
+    // 버튼·게임 화면 위의 터치는 브라우저 기본 동작(확대, 더블탭 확대, 길게 눌러 선택, 마우스 흉내 이벤트)을 전부 차단
+    root.addEventListener("touchstart", (e) => { if (e.target.closest("[data-btn], .gb-canvas")) e.preventDefault(); }, { passive: false });
+    // 손가락이 2개 이상 닿아 있으면 핀치 확대 차단
+    root.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    // iOS Safari 핀치 제스처
+    ["gesturestart", "gesturechange", "gestureend"].forEach((n) => root.addEventListener(n, stop));
+    root.addEventListener("dblclick", stop);
+    root.addEventListener("selectstart", stop);
+    root.addEventListener("contextmenu", stop);
+    root.addEventListener("dragstart", stop);
+    // 모든 손가락을 떼면 눌린 채 남은 키가 없도록 정리
+    const clear = (e) => { if (e.touches && e.touches.length === 0) { root.querySelectorAll(".is-down").forEach((b) => b.classList.remove("is-down")); input.reset(); } };
+    root.addEventListener("touchend", clear); root.addEventListener("touchcancel", clear);
   };
 
   /* ---------- 유틸 ---------- */
@@ -1083,7 +1107,9 @@ window.SITE_CONFIG = {
   PX.on = (el, ev, fn, opt) => el && el.addEventListener(ev, fn, opt);
   PX.$ = (s, r = document) => r.querySelector(s);
   PX.$$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  /* 임베드(iframe) 안에서도 "지금 보이는 영역"을 계산 */
+  /* 임베드(iframe) 안에서도 "지금 보이는 영역"을 계산
+     - PX.visible(cb): IntersectionObserver 로 최상위 화면 기준 보이는 영역을 잰다 (iframe 이 교차 출처여도, 중첩돼도 정확)
+     - PX.viewport(): 동기식 근사값 (IntersectionObserver 결과가 오기 전/미지원 브라우저용) */
   PX.viewport = function () {
     const app = PX.$(".px-app"), r = app.getBoundingClientRect();
     let top = -r.top, h = window.innerHeight;
@@ -1092,6 +1118,19 @@ window.SITE_CONFIG = {
       if (fe) { const fr = fe.getBoundingClientRect(); top = Math.max(top, -fr.top - r.top); h = Math.min(h, window.parent.innerHeight); }
     } catch (e) {}
     return { top: Math.max(0, top), h };
+  };
+  PX.visible = function (cb) {
+    const app = PX.$(".px-app");
+    if (!app || !("IntersectionObserver" in window)) return cb(null);
+    let done = false;
+    const io = new IntersectionObserver((es) => {
+      if (done) return; done = true; io.disconnect();
+      const e = es[es.length - 1], ir = e.intersectionRect, ar = app.getBoundingClientRect();
+      if (!e.isIntersecting || ir.height < 40) return cb(null);
+      cb({ top: Math.max(0, ir.top - ar.top), h: ir.height });
+    });
+    io.observe(app);
+    setTimeout(() => { if (!done) { done = true; io.disconnect(); cb(null); } }, 400);
   };
   /* 이미지 저장 — 데스크톱은 바로 다운로드, 아이폰/안드로이드는 공유시트 → 실패하면 '길게 눌러 저장' 창 */
   function dataURLtoBlob(u) {
@@ -1134,8 +1173,9 @@ window.SITE_CONFIG = {
   PX.toast = function (msg) {
     let t = PX.$(".px-toast");
     if (!t) { t = document.createElement("div"); t.className = "px-toast"; PX.$(".px-app").appendChild(t); }
-    const v = PX.viewport(), app = PX.$(".px-app");
-    t.style.top = Math.min(app.offsetHeight - 60, v.top + v.h - 70) + "px"; t.style.bottom = "auto";
+    const app = PX.$(".px-app");
+    const place = (v) => { t.style.top = Math.max(20, Math.min(app.offsetHeight - 60, v.top + v.h - 70)) + "px"; t.style.bottom = "auto"; };
+    place(PX.viewport()); PX.visible((v) => v && place(v));
     t.textContent = msg;
     t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
     clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2000);
@@ -1402,24 +1442,40 @@ window.SITE_CONFIG = {
     wrap.querySelector(".xm-title").textContent = title;
     const bd = wrap.querySelector(".xm-body");
     if (typeof body === "string") bd.innerHTML = body; else bd.appendChild(body);
-    const close = () => { wrap.classList.add("out"); setTimeout(() => wrap.remove(), 200); document.removeEventListener("keydown", key, true); onClose && onClose(); PX.sfx("back"); };
+    const close = () => { wrap._cleanup && wrap._cleanup(); wrap.classList.add("out"); setTimeout(() => wrap.remove(), 200); document.removeEventListener("keydown", key, true); onClose && onClose(); PX.sfx("back"); };
     const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
     document.addEventListener("keydown", key, true);
     wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap) close(); });
     wrap.querySelector(".xm-close").onclick = close;
+    wrap.style.visibility = "hidden";   // 위치를 잡기 전에는 숨겨서 깜빡임/튀는 현상 방지
     app.appendChild(wrap);
-    // 모달이 화면 안에 보이도록
-    // - 방금 누른(터치한) 위치를 기준으로 그 근처에 띄운다 → 임베드/중첩 iframe 이라 스크롤 위치를 몰라도 항상 눈앞에 열림
-    // - 클릭 없이 열릴 때만 기존 방식(보이는 영역 계산)을 사용
+    // 모달을 "지금 눈에 보이는 영역" 한가운데에 띄운다.
+    // - 임베드 iframe 은 높이가 사이트 전체 길이라 window.innerHeight 를 못 믿음 → IntersectionObserver 로 실제 보이는 영역을 잰다
+    // - 측정이 안 되는 환경에서만 방금 누른 위치 → 동기 근사값 순서로 대체
     const win = wrap.querySelector(".xm-win");
-    const vp = PX.viewport();
-    bd.style.maxHeight = Math.max(280, Math.min(640, vp.h - 120)) + "px";
-    const winH = win.offsetHeight, maxTop = Math.max(20, app.offsetHeight - winH - 20);
-    const fresh = lastPtr && Date.now() - lastPtr.t < 2500;
-    let top;
-    if (fresh) top = lastPtr.y - Math.min(winH, 520) / 2;
-    else top = vp.top + Math.max(20, (vp.h - Math.min(winH, vp.h)) / 2);
-    win.style.marginTop = Math.max(20, Math.min(top, maxTop)) + "px";
+    let vis = null, shown = false;
+    const place = () => {
+      const v = vis || PX.viewport();
+      const vh = Math.max(240, v.h);
+      wrap.style.setProperty("--vis-h", vh + "px");
+      bd.style.maxHeight = Math.max(160, Math.floor(vh - 96)) + "px";
+      const winH = win.offsetHeight, maxTop = Math.max(12, app.offsetHeight - winH - 36);
+      const top = v.top + Math.max(12, (vh - winH - 18) / 2);
+      win.style.marginTop = Math.round(Math.max(12, Math.min(top, maxTop))) + "px";
+      if (!shown) { shown = true; wrap.style.visibility = ""; }
+    };
+    const measure = () => PX.visible((v) => {
+      if (v) vis = v;
+      else if (!vis && lastPtr && Date.now() - lastPtr.t < 2500) vis = { top: Math.max(0, lastPtr.y - 300), h: Math.min(window.innerHeight, 600) };
+      place();
+    });
+    place(); measure();
+    // 사진이 늦게 불러와져 창 높이가 바뀌거나, 화면을 돌리면 다시 맞춘다
+    let ro = null;
+    try { ro = new ResizeObserver(() => place()); ro.observe(win); } catch (e) {}
+    const onResize = () => { vis = null; measure(); };
+    window.addEventListener("resize", onResize);
+    wrap._cleanup = () => { window.removeEventListener("resize", onResize); ro && ro.disconnect(); };
     PX.sfx("select");
     return { el: wrap, body: bd, close };
   };

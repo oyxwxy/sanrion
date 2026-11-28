@@ -181,14 +181,33 @@
   PX.bindPad = function (root) {
     root.querySelectorAll("[data-btn]").forEach((el) => {
       const k = el.dataset.btn;
-      const on = (e) => { e.preventDefault(); el.classList.add("is-down"); input.press(k); PX.unlockAudio(); };
+      const on = (e) => {
+        e.preventDefault(); el.classList.add("is-down"); input.press(k); PX.unlockAudio();
+        try { el.setPointerCapture(e.pointerId); } catch (err) {}   // 손가락이 버튼 밖으로 밀려도 같은 버튼으로 계속 인식
+      };
       const off = () => { el.classList.remove("is-down"); input.release(k); };
       el.addEventListener("pointerdown", on);
       el.addEventListener("pointerup", off);
       el.addEventListener("pointerleave", off);
       el.addEventListener("pointercancel", off);
+      el.addEventListener("lostpointercapture", off);
       el.addEventListener("contextmenu", (e) => e.preventDefault());
     });
+    /* 모바일: 두 손가락(방향키 + A)을 동시에 눌러도 확대/선택/길게 누르기 메뉴가 뜨지 않게 막는다 */
+    const stop = (e) => e.preventDefault();
+    // 버튼·게임 화면 위의 터치는 브라우저 기본 동작(확대, 더블탭 확대, 길게 눌러 선택, 마우스 흉내 이벤트)을 전부 차단
+    root.addEventListener("touchstart", (e) => { if (e.target.closest("[data-btn], .gb-canvas")) e.preventDefault(); }, { passive: false });
+    // 손가락이 2개 이상 닿아 있으면 핀치 확대 차단
+    root.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    // iOS Safari 핀치 제스처
+    ["gesturestart", "gesturechange", "gestureend"].forEach((n) => root.addEventListener(n, stop));
+    root.addEventListener("dblclick", stop);
+    root.addEventListener("selectstart", stop);
+    root.addEventListener("contextmenu", stop);
+    root.addEventListener("dragstart", stop);
+    // 모든 손가락을 떼면 눌린 채 남은 키가 없도록 정리
+    const clear = (e) => { if (e.touches && e.touches.length === 0) { root.querySelectorAll(".is-down").forEach((b) => b.classList.remove("is-down")); input.reset(); } };
+    root.addEventListener("touchend", clear); root.addEventListener("touchcancel", clear);
   };
 
   /* ---------- 유틸 ---------- */
@@ -215,7 +234,9 @@
   PX.on = (el, ev, fn, opt) => el && el.addEventListener(ev, fn, opt);
   PX.$ = (s, r = document) => r.querySelector(s);
   PX.$$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  /* 임베드(iframe) 안에서도 "지금 보이는 영역"을 계산 */
+  /* 임베드(iframe) 안에서도 "지금 보이는 영역"을 계산
+     - PX.visible(cb): IntersectionObserver 로 최상위 화면 기준 보이는 영역을 잰다 (iframe 이 교차 출처여도, 중첩돼도 정확)
+     - PX.viewport(): 동기식 근사값 (IntersectionObserver 결과가 오기 전/미지원 브라우저용) */
   PX.viewport = function () {
     const app = PX.$(".px-app"), r = app.getBoundingClientRect();
     let top = -r.top, h = window.innerHeight;
@@ -224,6 +245,19 @@
       if (fe) { const fr = fe.getBoundingClientRect(); top = Math.max(top, -fr.top - r.top); h = Math.min(h, window.parent.innerHeight); }
     } catch (e) {}
     return { top: Math.max(0, top), h };
+  };
+  PX.visible = function (cb) {
+    const app = PX.$(".px-app");
+    if (!app || !("IntersectionObserver" in window)) return cb(null);
+    let done = false;
+    const io = new IntersectionObserver((es) => {
+      if (done) return; done = true; io.disconnect();
+      const e = es[es.length - 1], ir = e.intersectionRect, ar = app.getBoundingClientRect();
+      if (!e.isIntersecting || ir.height < 40) return cb(null);
+      cb({ top: Math.max(0, ir.top - ar.top), h: ir.height });
+    });
+    io.observe(app);
+    setTimeout(() => { if (!done) { done = true; io.disconnect(); cb(null); } }, 400);
   };
   /* 이미지 저장 — 데스크톱은 바로 다운로드, 아이폰/안드로이드는 공유시트 → 실패하면 '길게 눌러 저장' 창 */
   function dataURLtoBlob(u) {
@@ -266,8 +300,9 @@
   PX.toast = function (msg) {
     let t = PX.$(".px-toast");
     if (!t) { t = document.createElement("div"); t.className = "px-toast"; PX.$(".px-app").appendChild(t); }
-    const v = PX.viewport(), app = PX.$(".px-app");
-    t.style.top = Math.min(app.offsetHeight - 60, v.top + v.h - 70) + "px"; t.style.bottom = "auto";
+    const app = PX.$(".px-app");
+    const place = (v) => { t.style.top = Math.max(20, Math.min(app.offsetHeight - 60, v.top + v.h - 70)) + "px"; t.style.bottom = "auto"; };
+    place(PX.viewport()); PX.visible((v) => v && place(v));
     t.textContent = msg;
     t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
     clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2000);

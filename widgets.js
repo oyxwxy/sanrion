@@ -256,24 +256,40 @@
     wrap.querySelector(".xm-title").textContent = title;
     const bd = wrap.querySelector(".xm-body");
     if (typeof body === "string") bd.innerHTML = body; else bd.appendChild(body);
-    const close = () => { wrap.classList.add("out"); setTimeout(() => wrap.remove(), 200); document.removeEventListener("keydown", key, true); onClose && onClose(); PX.sfx("back"); };
+    const close = () => { wrap._cleanup && wrap._cleanup(); wrap.classList.add("out"); setTimeout(() => wrap.remove(), 200); document.removeEventListener("keydown", key, true); onClose && onClose(); PX.sfx("back"); };
     const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
     document.addEventListener("keydown", key, true);
     wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap) close(); });
     wrap.querySelector(".xm-close").onclick = close;
+    wrap.style.visibility = "hidden";   // 위치를 잡기 전에는 숨겨서 깜빡임/튀는 현상 방지
     app.appendChild(wrap);
-    // 모달이 화면 안에 보이도록
-    // - 방금 누른(터치한) 위치를 기준으로 그 근처에 띄운다 → 임베드/중첩 iframe 이라 스크롤 위치를 몰라도 항상 눈앞에 열림
-    // - 클릭 없이 열릴 때만 기존 방식(보이는 영역 계산)을 사용
+    // 모달을 "지금 눈에 보이는 영역" 한가운데에 띄운다.
+    // - 임베드 iframe 은 높이가 사이트 전체 길이라 window.innerHeight 를 못 믿음 → IntersectionObserver 로 실제 보이는 영역을 잰다
+    // - 측정이 안 되는 환경에서만 방금 누른 위치 → 동기 근사값 순서로 대체
     const win = wrap.querySelector(".xm-win");
-    const vp = PX.viewport();
-    bd.style.maxHeight = Math.max(280, Math.min(640, vp.h - 120)) + "px";
-    const winH = win.offsetHeight, maxTop = Math.max(20, app.offsetHeight - winH - 20);
-    const fresh = lastPtr && Date.now() - lastPtr.t < 2500;
-    let top;
-    if (fresh) top = lastPtr.y - Math.min(winH, 520) / 2;
-    else top = vp.top + Math.max(20, (vp.h - Math.min(winH, vp.h)) / 2);
-    win.style.marginTop = Math.max(20, Math.min(top, maxTop)) + "px";
+    let vis = null, shown = false;
+    const place = () => {
+      const v = vis || PX.viewport();
+      const vh = Math.max(240, v.h);
+      wrap.style.setProperty("--vis-h", vh + "px");
+      bd.style.maxHeight = Math.max(160, Math.floor(vh - 96)) + "px";
+      const winH = win.offsetHeight, maxTop = Math.max(12, app.offsetHeight - winH - 36);
+      const top = v.top + Math.max(12, (vh - winH - 18) / 2);
+      win.style.marginTop = Math.round(Math.max(12, Math.min(top, maxTop))) + "px";
+      if (!shown) { shown = true; wrap.style.visibility = ""; }
+    };
+    const measure = () => PX.visible((v) => {
+      if (v) vis = v;
+      else if (!vis && lastPtr && Date.now() - lastPtr.t < 2500) vis = { top: Math.max(0, lastPtr.y - 300), h: Math.min(window.innerHeight, 600) };
+      place();
+    });
+    place(); measure();
+    // 사진이 늦게 불러와져 창 높이가 바뀌거나, 화면을 돌리면 다시 맞춘다
+    let ro = null;
+    try { ro = new ResizeObserver(() => place()); ro.observe(win); } catch (e) {}
+    const onResize = () => { vis = null; measure(); };
+    window.addEventListener("resize", onResize);
+    wrap._cleanup = () => { window.removeEventListener("resize", onResize); ro && ro.disconnect(); };
     PX.sfx("select");
     return { el: wrap, body: bd, close };
   };
